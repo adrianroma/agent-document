@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ChangeEvent, useMemo, useState } from "react";
+import { LanguageToggle, TranslationKey, useLanguage } from "./i18n";
 
 type SelectedFile = {
   name: string;
@@ -32,7 +33,19 @@ function classifyFile(fileName: string): string {
   return "General document";
 }
 
+function translateClassification(value: string, t: (key: TranslationKey) => string): string {
+  const keys: Record<string, TranslationKey> = {
+    "Source code": "sourceCode",
+    "Structured data": "structuredData",
+    "Text document": "textDocument",
+    "General document": "generalDocument",
+    "Mixed documents": "mixedDocuments",
+  };
+  return keys[value] ? t(keys[value]) : value;
+}
+
 export default function HomePage() {
+  const { t } = useLanguage();
   const [left, setLeft] = useState<SelectedFile | null>(null);
   const [right, setRight] = useState<SelectedFile | null>(null);
   const [error, setError] = useState("");
@@ -52,7 +65,7 @@ export default function HomePage() {
     setError("");
 
     if (file.size > MAX_FILE_SIZE) {
-      setError("Each file must be 2 MB or smaller.");
+      setError(t("fileTooLarge"));
       event.target.value = "";
       return;
     }
@@ -66,7 +79,7 @@ export default function HomePage() {
       if (side === "left") setLeft(selected);
       else setRight(selected);
     } catch {
-      setError(`Could not read ${file.name}. Please try another file.`);
+      setError(t("readFileError", { name: file.name }));
       event.target.value = "";
     }
   }
@@ -83,7 +96,7 @@ export default function HomePage() {
       sessionStorage.setItem(FILES_STORAGE_KEY, JSON.stringify(comparison));
       window.location.assign("/dashboard");
     } catch {
-      setError("Your files could not be prepared for the dashboard. Try smaller files.");
+      setError(t("filePreparationError"));
     }
   }
 
@@ -94,44 +107,42 @@ export default function HomePage() {
   return (
     <main className="shell">
       <header className="topbar">
-        <Link className="brand" href="/" aria-label="Document Desk home">
+        <Link className="brand" href="/" aria-label={t("homeAria")}>
           <span className="brand-mark">D</span>
           <span>document desk</span>
         </Link>
-        <nav className="topnav" aria-label="Main navigation">
-          <span className="nav-current">Workspace</span>
-          <Link className="nav-link" href="/login">Sign in</Link>
+        <nav className="topnav" aria-label={t("mainNavigation")}>
+          <span className="nav-current">{t("workspace")}</span>
+          <Link className="nav-link" href="/login">{t("signIn")}</Link>
+          <LanguageToggle />
         </nav>
       </header>
 
       <section className="hero">
-        <p className="eyebrow"><span className="status-dot" /> YOUR DOCUMENT WORKSPACE</p>
-        <h1>Bring two documents.<br /><span>Find what changed.</span></h1>
-        <p className="hero-copy">
-          Load a pair of files to classify them and review their differences side by side.
-          Your documents stay in this browser session.
-        </p>
+        <p className="eyebrow"><span className="status-dot" /> {t("heroEyebrow")}</p>
+        <h1>{t("heroTitleFirst")}<br /><span>{t("heroTitleSecond")}</span></h1>
+        <p className="hero-copy">{t("heroDescription")}</p>
       </section>
 
       <section className="workspace-card" aria-labelledby="upload-title">
         <div className="card-heading">
           <div>
-            <p className="step-label">01 / LOAD YOUR FILES</p>
-            <h2 id="upload-title">Choose two documents</h2>
+            <p className="step-label">{t("loadFiles")}</p>
+            <h2 id="upload-title">{t("chooseDocuments")}</h2>
           </div>
-          <span className="file-limit">TEXT-READABLE · UP TO 2 MB EACH</span>
+          <span className="file-limit">{t("fileLimit")}</span>
         </div>
 
         <div className="upload-grid">
           <FilePicker
             number="A"
-            title="Original document"
+            title={t("originalDocument")}
             file={left}
             onChange={(event) => void loadFile(event, "left")}
           />
           <FilePicker
             number="B"
-            title="Updated document"
+            title={t("updatedDocument")}
             file={right}
             onChange={(event) => void loadFile(event, "right")}
           />
@@ -142,40 +153,40 @@ export default function HomePage() {
         {left && right && (
           <div className="classification-panel">
             <div className="classification-copy">
-              <span className="step-label">02 / CLASSIFICATION</span>
-              <strong>Files are ready to review</strong>
-              <span>Suggested from the file types you loaded.</span>
+              <span className="step-label">02 / {t("classification")}</span>
+              <strong>{t("filesReady")}</strong>
+              <span>{t("suggestedClassification")}</span>
             </div>
             <label className="select-wrap">
-              <span className="sr-only">Document classification</span>
+              <span className="sr-only">{t("documentClassification")}</span>
               <select value={classification} onChange={(event) => updateClassification(event.target.value)}>
                 <option value="">
-                  {classifyFile(left.name) === classifyFile(right.name)
+                  {translateClassification(classifyFile(left.name) === classifyFile(right.name)
                     ? classifyFile(left.name)
-                    : "Mixed documents"}
+                    : "Mixed documents", t)}
                 </option>
                 {classificationOptions
                   .filter((option) => option !== (classifyFile(left.name) === classifyFile(right.name)
                     ? classifyFile(left.name)
                     : "Mixed documents"))
-                  .map((option) => <option key={option} value={option}>{option}</option>)}
-                <option value="Mixed documents">Mixed documents</option>
+                  .map((option) => <option key={option} value={option}>{translateClassification(option, t)}</option>)}
+                <option value="Mixed documents">{t("mixedDocuments")}</option>
               </select>
             </label>
           </div>
         )}
 
         <div className="card-footer">
-          <span className="privacy-note"><span className="lock-icon">⌑</span> Files are processed locally in your browser</span>
+          <span className="privacy-note"><span className="lock-icon">⌑</span> {t("localFiles")}</span>
           <button className="button button-primary" type="button" disabled={!left || !right} onClick={continueToDashboard}>
-            Continue to dashboard <span aria-hidden="true">→</span>
+            {t("continueDashboard")} <span aria-hidden="true">→</span>
           </button>
         </div>
       </section>
 
       <footer className="page-footer">
-        <span>DOCUMENT DESK <span className="footer-divider">/</span> PRIVATE BY DESIGN</span>
-        <span>NO FILES ARE UPLOADED TO A SERVER</span>
+        <span>DOCUMENT DESK <span className="footer-divider">/</span> {t("privateByDesign")}</span>
+        <span>{t("noUploads")}</span>
       </footer>
     </main>
   );
@@ -192,27 +203,28 @@ function FilePicker({
   file: SelectedFile | null;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
 }) {
+  const { t } = useLanguage();
   return (
     <label className={`upload-box${file ? " has-file" : ""}`}>
       <input type="file" accept=".txt,.md,.mdx,.json,.yaml,.yml,.xml,.csv,.js,.jsx,.ts,.tsx,.py,.java,.go,.rs,.cs,.html,.css" onChange={onChange} />
       <span className="upload-topline">
         <span className="file-index">{number}</span>
         <span className="upload-title">{title}</span>
-        {file && <span className="ready-badge">READY</span>}
+        {file && <span className="ready-badge">{t("ready")}</span>}
       </span>
       {file ? (
         <span className="selected-file">
           <span className="file-icon">▤</span>
           <span className="file-details">
             <strong>{file.name}</strong>
-            <small>{formatBytes(file.size)} · {classifyFile(file.name)}</small>
+            <small>{formatBytes(file.size)} · {translateClassification(classifyFile(file.name), t)}</small>
           </span>
-          <span className="replace-label">REPLACE</span>
+          <span className="replace-label">{t("replace")}</span>
         </span>
       ) : (
         <span className="drop-prompt">
           <span className="upload-icon">↑</span>
-          <span><strong>Choose a file</strong> from your device</span>
+          <span><strong>{t("chooseFile")}</strong> {t("fromDevice")}</span>
         </span>
       )}
     </label>

@@ -15,6 +15,7 @@ The local demo login defaults to `agent@document.com` / `+Mexico1`. Set `APP_USE
 - Load two supported text or source files on `/`.
 - Review the detected classification and continue to `/dashboard`.
 - Choose **Simple comparison** or **Git-style diff** from the dashboard dropdown.
+- Use the **Español / English** button on any page to change the interface language.
 - Sign in at `/login` to access the dashboard. The dashboard session expires after eight hours.
 
 File contents are read and compared in the browser, are limited to 2 MB per file, and are not sent to the server. Authentication is a simple single-user gate, not a replacement for a full identity provider or multi-user authorization system.

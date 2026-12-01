@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
+import { LanguageToggle, useLanguage } from "../i18n";
 
 export default function LoginPage() {
+  const { t } = useLanguage();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -19,14 +21,13 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
       });
-      const result: { error?: string } = await response.json();
       if (!response.ok) {
-        setError(result.error ?? "Unable to sign in. Please try again.");
+        setError(response.status === 401 ? t("loginError") : t("loginUnavailable"));
         return;
       }
       window.location.assign("/dashboard");
     } catch {
-      setError("Unable to reach the sign-in service. Check your connection and try again.");
+      setError(t("loginConnectionError"));
     } finally {
       setIsSubmitting(false);
     }
@@ -35,47 +36,50 @@ export default function LoginPage() {
   return (
     <main className="login-shell">
       <header className="topbar">
-        <Link className="brand" href="/">
+        <Link className="brand" href="/" aria-label={t("homeAria")}>
           <span className="brand-mark">D</span>
           <span>document desk</span>
         </Link>
-        <Link className="nav-link" href="/">← Back to workspace</Link>
+        <div className="topbar-actions">
+          <Link className="nav-link" href="/">{t("backWorkspace")}</Link>
+          <LanguageToggle />
+        </div>
       </header>
 
       <section className="login-card">
         <div className="login-emblem">D</div>
-        <p className="eyebrow">YOUR PRIVATE WORKSPACE</p>
-        <h1>Welcome back.</h1>
-        <p className="login-copy">Sign in to open your document dashboard.</p>
+        <p className="eyebrow">{t("privateWorkspace")}</p>
+        <h1>{t("welcomeBack")}</h1>
+        <p className="login-copy">{t("loginDescription")}</p>
         <form className="login-form" onSubmit={(event) => void submit(event)}>
           <label>
-            <span>Email address</span>
+            <span>{t("emailAddress")}</span>
             <input
               autoComplete="username"
               type="email"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
-              placeholder="you@company.com"
+              placeholder={t("emailPlaceholder")}
               required
             />
           </label>
           <label>
-            <span>Password</span>
+            <span>{t("password")}</span>
             <input
               autoComplete="current-password"
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder="Enter your password"
+              placeholder={t("passwordPlaceholder")}
               required
             />
           </label>
           {error && <p className="error-message" role="alert">{error}</p>}
           <button className="button button-primary login-submit" type="submit" disabled={isSubmitting}>
-            {isSubmitting ? "Signing in..." : "Sign in"} <span aria-hidden="true">→</span>
+              {isSubmitting ? t("signingIn") : t("signIn")} <span aria-hidden="true">→</span>
           </button>
         </form>
-        <p className="login-footnote"><span className="lock-icon">⌑</span> Secure, private access to your workspace</p>
+        <p className="login-footnote"><span className="lock-icon">⌑</span> {t("secureAccess")}</p>
       </section>
     </main>
   );

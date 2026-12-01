@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import { diffLines } from "diff";
+import { LanguageToggle, TranslationKey, useLanguage } from "../i18n";
 
 type SelectedFile = {
   name: string;
@@ -19,7 +20,19 @@ type StoredComparison = {
 type ViewMode = "simple" | "diff";
 const FILES_STORAGE_KEY = "document-desk-comparison";
 
+function translateClassification(value: string, t: (key: TranslationKey) => string): string {
+  const keys: Record<string, TranslationKey> = {
+    "Source code": "sourceCode",
+    "Structured data": "structuredData",
+    "Text document": "textDocument",
+    "General document": "generalDocument",
+    "Mixed documents": "mixedDocuments",
+  };
+  return keys[value] ? t(keys[value]) : value;
+}
+
 export default function Dashboard() {
+  const { t } = useLanguage();
   const [comparison, setComparison] = useState<StoredComparison | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("simple");
   const [logoutError, setLogoutError] = useState("");
@@ -52,12 +65,12 @@ export default function Dashboard() {
     try {
       const response = await fetch("/api/logout", { method: "POST" });
       if (!response.ok) {
-        setLogoutError("Could not sign out. Please try again.");
+        setLogoutError(t("logoutError"));
         return;
       }
       window.location.assign("/login");
     } catch {
-      setLogoutError("Could not reach the sign-out service. Please try again.");
+      setLogoutError(t("logoutConnectionError"));
     }
   }
 
@@ -72,24 +85,25 @@ export default function Dashboard() {
           <span className="brand-mark">D</span>
           <span>document desk</span>
         </Link>
-        <nav className="topnav" aria-label="Dashboard navigation">
-          <Link className="nav-link" href="/">Workspace</Link>
-          <button className="nav-link nav-button" type="button" onClick={() => void logout()}>Sign out</button>
+        <nav className="topnav" aria-label={t("dashboardNavigation")}>
+          <Link className="nav-link" href="/">{t("workspace")}</Link>
+          <button className="nav-link nav-button" type="button" onClick={() => void logout()}>{t("signOut")}</button>
+          <LanguageToggle />
         </nav>
       </header>
 
       <section className="dashboard-heading">
         <div>
-          <p className="eyebrow"><span className="status-dot" /> DOCUMENT REVIEW</p>
-          <h1>Your dashboard<span>.</span></h1>
-          <p>Review the loaded documents and choose how to see their differences.</p>
+          <p className="eyebrow"><span className="status-dot" /> {t("documentReview")}</p>
+          <h1>{t("dashboardTitle")}<span>.</span></h1>
+          <p>{t("dashboardDescription")}</p>
         </div>
         {comparison && (
           <label className="view-select">
-            <span>VIEW MODE</span>
+            <span>{t("viewMode")}</span>
             <select value={viewMode} onChange={changeView}>
-              <option value="simple">Simple comparison</option>
-              <option value="diff">Git-style diff</option>
+              <option value="simple">{t("simpleComparison")}</option>
+              <option value="diff">{t("gitDiff")}</option>
             </select>
           </label>
         )}
@@ -100,48 +114,48 @@ export default function Dashboard() {
       {!comparison ? (
         <section className="empty-state">
           <span className="empty-icon">▤</span>
-          <h2>No documents loaded yet</h2>
-          <p>Choose two files in your workspace to start a comparison.</p>
-          <Link className="button button-primary" href="/">Load documents <span aria-hidden="true">→</span></Link>
+          <h2>{t("noDocuments")}</h2>
+          <p>{t("loadTwoFiles")}</p>
+          <Link className="button button-primary" href="/">{t("loadDocuments")} <span aria-hidden="true">→</span></Link>
         </section>
       ) : (
         <>
-          <section className="summary-strip" aria-label="Comparison summary">
+          <section className="summary-strip" aria-label={t("documentComparison")}>
             <div className="summary-item">
               <span className="summary-icon">⌘</span>
-              <span><small>CLASSIFICATION</small><strong>{comparison.classification}</strong></span>
+              <span><small>{t("classification")}</small><strong>{translateClassification(comparison.classification, t)}</strong></span>
             </div>
             <div className="summary-item">
               <span className="summary-icon">≋</span>
-              <span><small>CHANGES</small><strong><span className="added-count">+{addedLines}</span> / <span className="removed-count">−{removedLines}</span> lines</strong></span>
+              <span><small>{t("changes")}</small><strong><span className="added-count">+{addedLines}</span> / <span className="removed-count">−{removedLines}</span> {t("lines")}</strong></span>
             </div>
             <div className="summary-item">
               <span className="summary-icon">◷</span>
-              <span><small>PROCESSING</small><strong>Local session</strong></span>
+              <span><small>{t("processing")}</small><strong>{t("localSession")}</strong></span>
             </div>
           </section>
 
           <section className="comparison-card">
             <div className="comparison-header">
               <div>
-                <p className="step-label">DOCUMENT COMPARISON</p>
-                <h2>{viewMode === "simple" ? "Side-by-side view" : "Change review"}</h2>
+                <p className="step-label">{t("documentComparison")}</p>
+                <h2>{viewMode === "simple" ? t("sideBySide") : t("changeReview")}</h2>
               </div>
-              <span className="diff-engine">POWERED BY DIFF</span>
+              <span className="diff-engine">{t("poweredByDiff")}</span>
             </div>
             {viewMode === "simple" ? (
               <div className="simple-grid">
-                <DocumentPanel label="ORIGINAL" file={comparison.left} />
-                <DocumentPanel label="UPDATED" file={comparison.right} />
+                <DocumentPanel label={t("original")} emptyLabel={t("emptyFile")} file={comparison.left} />
+                <DocumentPanel label={t("updated")} emptyLabel={t("emptyFile")} file={comparison.right} />
               </div>
             ) : (
-              <div className="diff-panel" aria-label="Git-style line differences">
+              <div className="diff-panel" aria-label={t("diffAria")}>
                 <div className="diff-file-header">
                   <span><i className="diff-dot original-dot" /> {comparison.left.name}</span>
                   <span><i className="diff-dot updated-dot" /> {comparison.right.name}</span>
                 </div>
                 {changes.length === 0 ? (
-                  <div className="no-changes">The documents are identical.</div>
+                  <div className="no-changes">{t("identicalDocuments")}</div>
                 ) : (
                   <pre className="diff-content">{changes.map((part, index) => {
                     const lines = part.value.split("\n");
@@ -158,26 +172,26 @@ export default function Dashboard() {
               </div>
             )}
           </section>
-          <p className="dashboard-note"><span className="lock-icon">⌑</span> Comparison runs in your browser. Your file contents are not uploaded.</p>
+          <p className="dashboard-note"><span className="lock-icon">⌑</span> {t("localComparison")}</p>
         </>
       )}
 
       <footer className="page-footer dashboard-footer">
-        <span>DOCUMENT DESK <span className="footer-divider">/</span> PRIVATE BY DESIGN</span>
-        <Link href="/">← Back to workspace</Link>
+        <span>DOCUMENT DESK <span className="footer-divider">/</span> {t("privateByDesign")}</span>
+        <Link href="/">{t("backWorkspace")}</Link>
       </footer>
     </main>
   );
 }
 
-function DocumentPanel({ label, file }: { label: string; file: SelectedFile }) {
+function DocumentPanel({ label, emptyLabel, file }: { label: string; emptyLabel: string; file: SelectedFile }) {
   return (
     <article className="document-panel">
       <div className="document-panel-header">
         <span className="document-label">{label}</span>
         <span className="document-name">{file.name}</span>
       </div>
-      <pre className="document-content">{file.content || "(empty file)"}</pre>
+      <pre className="document-content">{file.content || emptyLabel}</pre>
     </article>
   );
 }
