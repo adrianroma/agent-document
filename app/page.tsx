@@ -19,9 +19,21 @@ type StoredComparison = {
 const MAX_FILE_SIZE = 2 * 1024 * 1024;
 const FILES_STORAGE_KEY = "document-desk-comparison";
 
+const topicMatchers: { key: TranslationKey; pattern: RegExp }[] = [
+  { key: "tagApi", pattern: /\bapi\b/i },
+  { key: "tagAuthentication", pattern: /\bauth(?:entication|orization)?\b|oauth|autenticaci[oó]n|autorizaci[oó]n/i },
+  { key: "tagDatabase", pattern: /\bdatabase\b|\bsql\b|\bpostgres(?:ql)?\b|\bdynamodb\b|base de datos/i },
+  { key: "tagDocumentation", pattern: /\bdocumentation\b|\breadme\b|\bdocs?\b|documentaci[oó]n/i },
+  { key: "tagTesting", pattern: /\btests?\b|\btesting\b|\bjest\b|\bvitest\b|pruebas/i },
+  { key: "tagAws", pattern: /\baws\b|\bamazon web services\b/i },
+  { key: "tagVercel", pattern: /\bvercel\b/i },
+  { key: "tagReact", pattern: /\breact\b/i },
+  { key: "tagNextjs", pattern: /\bnext\.?js\b/i },
+];
+
 function classifyFile(fileName: string): string {
   const extension = fileName.split(".").pop()?.toLowerCase();
-  if (["js", "jsx", "ts", "tsx", "py", "java", "go", "rs", "cs"].includes(extension ?? "")) {
+  if (["js", "jsx", "ts", "tsx", "py", "java", "go", "rs", "cs", "html", "css"].includes(extension ?? "")) {
     return "Source code";
   }
   if (["json", "yaml", "yml", "xml", "csv"].includes(extension ?? "")) {
@@ -44,17 +56,52 @@ function translateClassification(value: string, t: (key: TranslationKey) => stri
   return keys[value] ? t(keys[value]) : value;
 }
 
+function getClassificationSummary(value: string, t: (key: TranslationKey) => string): string {
+  const keys: Record<string, TranslationKey> = {
+    "Source code": "codeSummary",
+    "Structured data": "dataSummary",
+    "Text document": "textSummary",
+    "General document": "generalSummary",
+  };
+  return keys[value] ? t(keys[value]) : t("generalSummary");
+}
+
 export default function HomePage() {
   const { t } = useLanguage();
   const [left, setLeft] = useState<SelectedFile | null>(null);
   const [right, setRight] = useState<SelectedFile | null>(null);
   const [error, setError] = useState("");
+  const [singleDocument, setSingleDocument] = useState<SelectedFile | null>(null);
+  const [singleDocumentError, setSingleDocumentError] = useState("");
 
   const classificationOptions = useMemo(
     () => [...new Set([left && classifyFile(left.name), right && classifyFile(right.name)].filter(Boolean))] as string[],
     [left, right],
   );
   const [classification, setClassification] = useState("");
+
+  async function loadSingleDocument(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setSingleDocumentError("");
+
+    if (file.size > MAX_FILE_SIZE) {
+      setSingleDocumentError(t("fileTooLarge"));
+      event.target.value = "";
+      return;
+    }
+
+    try {
+      setSingleDocument({
+        name: file.name,
+        content: await file.text(),
+        size: file.size,
+      });
+    } catch {
+      setSingleDocumentError(t("readFileError", { name: file.name }));
+      event.target.value = "";
+    }
+  }
 
   async function loadFile(
     event: ChangeEvent<HTMLInputElement>,
@@ -182,6 +229,65 @@ export default function HomePage() {
             {t("continueDashboard")} <span aria-hidden="true">→</span>
           </button>
         </div>
+      </section>
+
+      <section className="single-document-card" aria-labelledby="single-document-title">
+        <div className="single-document-heading">
+          <p className="step-label">{t("singleDocumentEyebrow")}</p>
+          <h2 id="single-document-title">{t("singleDocumentTitle")}</h2>
+          <p>{t("singleDocumentDescription")}</p>
+        </div>
+
+        <label className={`single-document-picker${singleDocument ? " has-file" : ""}`}>
+          <input
+            type="file"
+            accept=".txt,.md,.mdx,.json,.yaml,.yml,.xml,.csv,.js,.jsx,.ts,.tsx,.py,.java,.go,.rs,.cs,.html,.css"
+            onChange={(event) => void loadSingleDocument(event)}
+            aria-label={t("singleDocumentLabel")}
+          />
+          <span className="single-picker-icon">↑</span>
+          <span className="single-picker-copy">
+            {singleDocument ? (
+              <>
+                <strong>{singleDocument.name}</strong>
+                <small>{formatBytes(singleDocument.size)} · {translateClassification(classifyFile(singleDocument.name), t)}</small>
+              </>
+            ) : (
+              <>
+                <strong>{t("chooseFile")}</strong>
+                <small>{t("singleDocumentLabel")} · {t("fileLimit")}</small>
+              </>
+            )}
+          </span>
+          <span className="replace-label">{singleDocument ? t("replace") : t("fromDevice")}</span>
+        </label>
+
+        {singleDocumentError && <p className="error-message" role="alert">{singleDocumentError}</p>}
+
+        {singleDocument && (
+          <div className="single-document-results" aria-live="polite">
+            <div className="single-summary">
+              <span className="step-label">{t("fileTypeSummary")}</span>
+              <strong>{translateClassification(classifyFile(singleDocument.name), t)}</strong>
+              <p>{getClassificationSummary(classifyFile(singleDocument.name), t)}</p>
+            </div>
+            <div className="single-tags">
+              <span className="step-label">{t("associatedTags")}</span>
+              <p>{t("suggestedFromContent")}</p>
+              <div className="tag-list">
+                <span className="document-tag">{translateClassification(classifyFile(singleDocument.name), t)}</span>
+                <span className="document-tag">{`.${singleDocument.name.split(".").pop()?.toUpperCase() ?? "FILE"}`}</span>
+                {topicMatchers
+                  .filter(({ pattern }) => pattern.test(`${singleDocument.name}\n${singleDocument.content}`))
+                  .slice(0, 3)
+                  .map(({ key }) => <span className="document-tag" key={key}>{t(key)}</span>)}
+              </div>
+              {!topicMatchers.some(({ pattern }) => pattern.test(`${singleDocument.name}\n${singleDocument.content}`)) && (
+                <span className="tag-hint">{t("noTopicTags")}</span>
+              )}
+            </div>
+          </div>
+        )}
       </section>
 
       <footer className="page-footer">
