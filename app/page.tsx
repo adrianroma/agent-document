@@ -16,20 +16,22 @@ type StoredComparison = {
   classification: string;
 };
 
+type DocumentType = "factura" | "curp" | "comprobante_domicilio";
+
+type ClassificationResult = {
+  documentType: DocumentType;
+  confidence: "high" | "medium" | "low";
+  summary: string;
+  signals: string[];
+};
+
+type SingleDocument = SelectedFile & {
+  mimeType: string;
+  dataUrl?: string;
+};
+
 const MAX_FILE_SIZE = 2 * 1024 * 1024;
 const FILES_STORAGE_KEY = "document-desk-comparison";
-
-const topicMatchers: { key: TranslationKey; pattern: RegExp }[] = [
-  { key: "tagApi", pattern: /\bapi\b/i },
-  { key: "tagAuthentication", pattern: /\bauth(?:entication|orization)?\b|oauth|autenticaci[oó]n|autorizaci[oó]n/i },
-  { key: "tagDatabase", pattern: /\bdatabase\b|\bsql\b|\bpostgres(?:ql)?\b|\bdynamodb\b|base de datos/i },
-  { key: "tagDocumentation", pattern: /\bdocumentation\b|\breadme\b|\bdocs?\b|documentaci[oó]n/i },
-  { key: "tagTesting", pattern: /\btests?\b|\btesting\b|\bjest\b|\bvitest\b|pruebas/i },
-  { key: "tagAws", pattern: /\baws\b|\bamazon web services\b/i },
-  { key: "tagVercel", pattern: /\bvercel\b/i },
-  { key: "tagReact", pattern: /\breact\b/i },
-  { key: "tagNextjs", pattern: /\bnext\.?js\b/i },
-];
 
 function classifyFile(fileName: string): string {
   const extension = fileName.split(".").pop()?.toLowerCase();
@@ -56,23 +58,15 @@ function translateClassification(value: string, t: (key: TranslationKey) => stri
   return keys[value] ? t(keys[value]) : value;
 }
 
-function getClassificationSummary(value: string, t: (key: TranslationKey) => string): string {
-  const keys: Record<string, TranslationKey> = {
-    "Source code": "codeSummary",
-    "Structured data": "dataSummary",
-    "Text document": "textSummary",
-    "General document": "generalSummary",
-  };
-  return keys[value] ? t(keys[value]) : t("generalSummary");
-}
-
 export default function HomePage() {
   const { t } = useLanguage();
   const [left, setLeft] = useState<SelectedFile | null>(null);
   const [right, setRight] = useState<SelectedFile | null>(null);
   const [error, setError] = useState("");
-  const [singleDocument, setSingleDocument] = useState<SelectedFile | null>(null);
+  const [singleDocument, setSingleDocument] = useState<SingleDocument | null>(null);
   const [singleDocumentError, setSingleDocumentError] = useState("");
+  const [classificationResult, setClassificationResult] = useState<ClassificationResult | null>(null);
+  const [isClassifying, setIsClassifying] = useState(false);
 
   const classificationOptions = useMemo(
     () => [...new Set([left && classifyFile(left.name), right && classifyFile(right.name)].filter(Boolean))] as string[],
@@ -84,6 +78,7 @@ export default function HomePage() {
     const file = event.target.files?.[0];
     if (!file) return;
     setSingleDocumentError("");
+    setClassificationResult(null);
 
     if (file.size > MAX_FILE_SIZE) {
       setSingleDocumentError(t("fileTooLarge"));
@@ -92,14 +87,55 @@ export default function HomePage() {
     }
 
     try {
+      const extension = file.name.split(".").pop()?.toLowerCase();
+      const mimeType = file.type || (extension === "pdf" ? "application/pdf" : extension === "png" ? "image/png" : extension === "jpg" || extension === "jpeg" ? "image/jpeg" : extension === "webp" ? "image/webp" : "text/plain");
+      const isBinary = mimeType === "application/pdf" || mimeType.startsWith("image/");
       setSingleDocument({
         name: file.name,
-        content: await file.text(),
+        content: isBinary ? "" : await file.text(),
         size: file.size,
+        mimeType,
+        ...(isBinary ? { dataUrl: await readFileAsDataUrl(file) } : {}),
       });
     } catch {
       setSingleDocumentError(t("readFileError", { name: file.name }));
       event.target.value = "";
+    }
+  }
+
+  async function classifySingleDocument() {
+    if (!singleDocument) return;
+    setIsClassifying(true);
+    setSingleDocumentError("");
+    setClassificationResult(null);
+    try {
+      const response = await fetch("/api/classify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: singleDocument.name,
+          mimeType: singleDocument.mimeType,
+          content: singleDocument.content,
+          dataUrl: singleDocument.dataUrl,
+        }),
+      });
+      if (!response.ok) {
+        const errorKey: Record<number, TranslationKey> = {
+          400: "classificationUnsupportedFile",
+          413: "fileTooLarge",
+          502: "classificationServiceError",
+          503: "classificationNotConfigured",
+        };
+        setSingleDocumentError(t(errorKey[response.status] ?? "classificationServiceError"));
+        return;
+      }
+      const result: unknown = await response.json();
+      if (!isClassificationResult(result)) throw new Error("Invalid classification response.");
+      setClassificationResult(result);
+    } catch {
+      setSingleDocumentError(t("classificationConnectionError"));
+    } finally {
+      setIsClassifying(false);
     }
   }
 
@@ -234,14 +270,14 @@ export default function HomePage() {
       <section className="single-document-card" aria-labelledby="single-document-title">
         <div className="single-document-heading">
           <p className="step-label">{t("singleDocumentEyebrow")}</p>
-          <h2 id="single-document-title">{t("singleDocumentTitle")}</h2>
+          <h2 id="single-document-title">{t("classifyTypeDocument")}</h2>
           <p>{t("singleDocumentDescription")}</p>
         </div>
 
         <label className={`single-document-picker${singleDocument ? " has-file" : ""}`}>
           <input
             type="file"
-            accept=".txt,.md,.mdx,.json,.yaml,.yml,.xml,.csv,.js,.jsx,.ts,.tsx,.py,.java,.go,.rs,.cs,.html,.css"
+            accept=".txt,.md,.mdx,.json,.yaml,.yml,.xml,.csv,.pdf,.png,.jpg,.jpeg,.webp,.js,.jsx,.ts,.tsx,.py,.java,.go,.rs,.cs,.html,.css"
             onChange={(event) => void loadSingleDocument(event)}
             aria-label={t("singleDocumentLabel")}
           />
@@ -250,7 +286,7 @@ export default function HomePage() {
             {singleDocument ? (
               <>
                 <strong>{singleDocument.name}</strong>
-                <small>{formatBytes(singleDocument.size)} · {translateClassification(classifyFile(singleDocument.name), t)}</small>
+                <small>{formatBytes(singleDocument.size)} · {singleDocument.mimeType}</small>
               </>
             ) : (
               <>
@@ -264,27 +300,24 @@ export default function HomePage() {
 
         {singleDocumentError && <p className="error-message" role="alert">{singleDocumentError}</p>}
 
-        {singleDocument && (
+        <button className="button button-primary classify-button" type="button" disabled={!singleDocument || isClassifying} onClick={() => void classifySingleDocument()}>
+          {isClassifying ? t("classifyingDocument") : t("classifyTypeDocument")}
+          {!isClassifying && <span aria-hidden="true">→</span>}
+        </button>
+
+        {classificationResult && (
           <div className="single-document-results" aria-live="polite">
             <div className="single-summary">
               <span className="step-label">{t("fileTypeSummary")}</span>
-              <strong>{translateClassification(classifyFile(singleDocument.name), t)}</strong>
-              <p>{getClassificationSummary(classifyFile(singleDocument.name), t)}</p>
+              <strong>{t(documentTypeTranslation[classificationResult.documentType])}</strong>
+              <p>{classificationResult.summary}</p>
             </div>
             <div className="single-tags">
-              <span className="step-label">{t("associatedTags")}</span>
-              <p>{t("suggestedFromContent")}</p>
+              <span className="step-label">{t("classificationEvidence")}</span>
+              <p>{t("confidence")}: {t(confidenceTranslation[classificationResult.confidence])}</p>
               <div className="tag-list">
-                <span className="document-tag">{translateClassification(classifyFile(singleDocument.name), t)}</span>
-                <span className="document-tag">{`.${singleDocument.name.split(".").pop()?.toUpperCase() ?? "FILE"}`}</span>
-                {topicMatchers
-                  .filter(({ pattern }) => pattern.test(`${singleDocument.name}\n${singleDocument.content}`))
-                  .slice(0, 3)
-                  .map(({ key }) => <span className="document-tag" key={key}>{t(key)}</span>)}
+                {classificationResult.signals.map((signal, index) => <span className="document-tag" key={`${signal}-${index}`}>{signal}</span>)}
               </div>
-              {!topicMatchers.some(({ pattern }) => pattern.test(`${singleDocument.name}\n${singleDocument.content}`)) && (
-                <span className="tag-hint">{t("noTopicTags")}</span>
-              )}
             </div>
           </div>
         )}
@@ -340,4 +373,34 @@ function FilePicker({
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   return `${(bytes / 1024).toFixed(0)} KB`;
+}
+
+const documentTypeTranslation: Record<DocumentType, TranslationKey> = {
+  factura: "invoiceDocument",
+  curp: "curpDocument",
+  comprobante_domicilio: "proofOfAddressDocument",
+};
+
+const confidenceTranslation: Record<ClassificationResult["confidence"], TranslationKey> = {
+  high: "confidenceHigh",
+  medium: "confidenceMedium",
+  low: "confidenceLow",
+};
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read file."));
+    reader.onerror = () => reject(new Error("Could not read file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+function isClassificationResult(value: unknown): value is ClassificationResult {
+  if (typeof value !== "object" || value === null) return false;
+  if (!("documentType" in value) || !("confidence" in value) || !("summary" in value) || !("signals" in value)) return false;
+  return ["factura", "curp", "comprobante_domicilio"].includes(String(value.documentType)) &&
+    ["high", "medium", "low"].includes(String(value.confidence)) &&
+    typeof value.summary === "string" &&
+    Array.isArray(value.signals) && value.signals.every((signal) => typeof signal === "string");
 }
